@@ -3,7 +3,7 @@ from cdc_lakehouse.config import Settings
 
 def test_defaults_when_env_empty() -> None:
     s = Settings.from_env({})
-    assert s.pg_port == 5432
+    assert s.pg_port == 5433
     assert s.lake_root == "s3a://lake"
 
 

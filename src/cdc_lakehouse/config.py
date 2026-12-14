@@ -25,7 +25,7 @@ class Settings:
         e = os.environ if env is None else env
         return cls(
             pg_host=e.get("PG_HOST", "localhost"),
-            pg_port=int(e.get("PG_PORT", "5432")),
+            pg_port=int(e.get("PG_PORT", "5433")),
             pg_db=e.get("PG_DB", "shop"),
             pg_user=e.get("PG_USER", "shop"),
             pg_password=e.get("PG_PASSWORD", "shop"),

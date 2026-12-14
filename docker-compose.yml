@@ -1,0 +1,27 @@
+name: cdc-lakehouse
+
+services:
+  postgres:
+    image: postgres:17.7-alpine
+    command:
+      - postgres
+      - -c
+      - wal_level=logical        # needed for logical decoding (Debezium)
+      - -c
+      - max_replication_slots=4
+      - -c
+      - max_wal_senders=4
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m

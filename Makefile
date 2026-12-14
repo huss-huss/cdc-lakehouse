@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install fmt lint typecheck test check up down demo clean
+.PHONY: help install fmt lint typecheck test check up down seed psql demo clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -28,6 +28,12 @@ up: ## Start the local stack
 
 down: ## Stop the stack and delete its volumes
 	docker compose down -v
+
+seed: ## Generate source traffic (EVENTS=300)
+	uv run python -m cdc_lakehouse.generator --events $(or $(EVENTS),300)
+
+psql: ## Open psql on the source database
+	docker compose exec postgres psql -U shop -d shop
 
 demo: ## End-to-end demo (ready after milestone 5)
 	@echo "Not built yet: see PROGRESS.md"

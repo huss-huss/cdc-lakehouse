@@ -5,7 +5,9 @@ description = "Streaming CDC pipeline: Postgres -> Debezium -> Kafka -> Spark ->
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = "MIT"
-dependencies = []
+dependencies = [
+    "psycopg[binary]>=3.3.10",
+]
 
 [dependency-groups]
 dev = [
