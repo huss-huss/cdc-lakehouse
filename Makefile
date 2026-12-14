@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install fmt lint typecheck test check up down seed psql demo clean
+.PHONY: help install fmt lint typecheck test check up down seed psql connector topics demo clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -34,6 +34,14 @@ seed: ## Generate source traffic (EVENTS=300)
 
 psql: ## Open psql on the source database
 	docker compose exec postgres psql -U shop -d shop
+
+connector: ## Register/update the Debezium connector (idempotent PUT)
+	curl -sf -X PUT -H 'Content-Type: application/json' \
+	  --data @connectors/shop-postgres.json localhost:8083/connectors/shop-postgres/config >/dev/null
+	@sleep 3; curl -s localhost:8083/connectors/shop-postgres/status; echo
+
+topics: ## List Kafka topics
+	docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
 
 demo: ## End-to-end demo (ready after milestone 5)
 	@echo "Not built yet: see PROGRESS.md"
