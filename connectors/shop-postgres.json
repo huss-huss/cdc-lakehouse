@@ -14,6 +14,7 @@
   "snapshot.mode": "initial",
   "decimal.handling.mode": "string",
   "tombstones.on.delete": "false",
+  "skipped.operations": "t",
   "key.converter": "org.apache.kafka.connect.json.JsonConverter",
   "key.converter.schemas.enable": "false",
   "value.converter": "org.apache.kafka.connect.json.JsonConverter",

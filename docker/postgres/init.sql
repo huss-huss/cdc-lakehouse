@@ -34,4 +34,7 @@ ALTER TABLE orders    REPLICA IDENTITY FULL;
 ALTER TABLE payments  REPLICA IDENTITY FULL;
 
 -- Debezium (pgoutput plugin) reads changes for the tables in this publication.
-CREATE PUBLICATION cdc_pub FOR TABLE customers, orders, payments;
+-- TRUNCATE is not published: a truncate has no per-row events, so it can't be merged into
+-- silver. Truncating a source table needs a re-snapshot (see docs/runbook.md).
+CREATE PUBLICATION cdc_pub FOR TABLE customers, orders, payments
+    WITH (publish = 'insert, update, delete');

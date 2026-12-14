@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import random
 import time
+import uuid
 from decimal import Decimal
 from enum import StrEnum
 
@@ -91,11 +92,11 @@ class Generator:
 
     def new_customer(self) -> None:
         first, last = self.rng.choice(FIRST), self.rng.choice(LAST)
-        tag = self.rng.getrandbits(32)
+        tag = uuid.uuid4().hex[:8]  # not from the seeded RNG, so re-runs never collide
         self.conn.execute(
             "INSERT INTO customers (email, full_name, country) VALUES (%s, %s, %s)",
             (
-                f"{first}.{last}.{tag:x}@example.com".lower(),
+                f"{first}.{last}.{tag}@example.com".lower(),
                 f"{first} {last}",
                 self.rng.choice(COUNTRIES),
             ),

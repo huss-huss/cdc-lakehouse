@@ -14,7 +14,7 @@ services:
     environment:
       POSTGRES_DB: shop
       POSTGRES_USER: shop
-      POSTGRES_PASSWORD: shop
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?set it in .env}
     ports:
       - "5433:5432"
     volumes:
@@ -68,7 +68,7 @@ services:
       # Lets connector JSON say ${env:PG_PASSWORD} instead of holding the secret.
       CONNECT_CONFIG_PROVIDERS: env
       CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
-      PG_PASSWORD: shop
+      PG_PASSWORD: ${PG_PASSWORD:?set it in .env}
     ports:
       - "8083:8083"
     healthcheck:
@@ -77,3 +77,50 @@ services:
       timeout: 5s
       retries: 40
     mem_limit: 768m
+
+  seaweedfs:
+    # S3-compatible object store (stands in for AWS S3 locally).
+    image: chrislusf/seaweedfs:4.57
+    # The S3 identity file is written at start from .env, so no key is stored in the repo.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf '{"identities":[{"name":"lakehouse","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}'
+        "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" > /tmp/s3.json
+        && exec weed server -dir=/data -s3 -s3.config=/tmp/s3.json -master.volumeSizeLimitMB=256
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set it in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set it in .env}
+    volumes:
+      - seaweed-data:/data
+    ports:
+      - "8333:8333"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9333/cluster/healthz >/dev/null && wget -qO- http://127.0.0.1:8333/healthz >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    mem_limit: 384m
+
+  spark:
+    # Runs the streaming jobs. Started on demand: docker compose run --rm spark <job>
+    build: ./docker/spark
+    image: cdc-lakehouse-spark:local
+    profiles: ["jobs"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:19092
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set it in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set it in .env}
+      PG_PASSWORD: ${PG_PASSWORD:?set it in .env}
+      LAKE_BUCKET: lake
+      PG_HOST: postgres
+      PG_PORT: "5432"
+    volumes:
+      - ./src:/app/src:ro
+      - ./jobs:/app/jobs:ro
+    entrypoint: ["spark-submit", "--master", "local[2]", "--driver-memory", "1g"]
+    mem_limit: 2g
+
+volumes:
+  seaweed-data:
