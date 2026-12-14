@@ -1,5 +1,15 @@
 .DEFAULT_GOAL := help
-.PHONY: help install fmt lint typecheck test check up down seed psql connector topics demo clean
+# Spark 4 needs Java 17/21; use Homebrew's JDK 17 for local tests when present.
+JDK17 := /opt/homebrew/opt/openjdk@17
+export JAVA_HOME := $(if $(wildcard $(JDK17)),$(JDK17),$(JAVA_HOME))
+SPARK := docker compose run --rm spark
+# Local settings and demo credentials (created from .env.example on first run).
+-include .env
+export
+
+.env:
+	cp .env.example .env
+.PHONY: help install fmt lint typecheck test check up down seed psql connector topics bronze pipeline stream verify sql demo clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -23,13 +33,15 @@ test: ## Unit tests
 
 check: lint typecheck test ## Everything CI runs
 
-up: ## Start the local stack
+up: .env ## Start the local stack and create the lake bucket
 	docker compose up -d --wait
+	docker compose exec -T seaweedfs sh -c "echo 's3.bucket.list' | weed shell -master=127.0.0.1:9333 | grep -qw $(LAKE_BUCKET) \
+	  || echo 's3.bucket.create -name $(LAKE_BUCKET)' | weed shell -master=127.0.0.1:9333 >/dev/null"
 
 down: ## Stop the stack and delete its volumes
 	docker compose down -v
 
-seed: ## Generate source traffic (EVENTS=300)
+seed: .env ## Generate source traffic (EVENTS=300)
 	uv run python -m cdc_lakehouse.generator --events $(or $(EVENTS),300)
 
 psql: ## Open psql on the source database
@@ -43,8 +55,23 @@ connector: ## Register/update the Debezium connector (idempotent PUT)
 topics: ## List Kafka topics
 	docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
 
-demo: ## End-to-end demo (ready after milestone 5)
-	@echo "Not built yet: see PROGRESS.md"
+bronze: ## Kafka -> bronze Delta (ONCE=1 to stop when caught up)
+	$(SPARK) /app/jobs/bronze.py $(if $(ONCE),--once,)
+
+sql: ## Query the lake: make sql Q="select ..."
+	$(SPARK) /app/jobs/query.py "$(Q)" 2>/dev/null
+
+pipeline: ## Kafka -> bronze -> silver, catch up then stop
+	$(SPARK) /app/jobs/pipeline.py --once
+
+stream: ## Kafka -> bronze -> silver, continuously (Ctrl-C to stop)
+	$(SPARK) /app/jobs/pipeline.py
+
+verify: ## Compare silver with Postgres (non-zero exit on mismatch)
+	$(SPARK) /app/jobs/verify.py 2>/dev/null
+
+demo: .env ## End-to-end demo: stack up, CDC, bronze, silver, live update/delete, verify
+	./scripts/demo.sh
 
 clean: ## Remove caches
 	rm -rf .mypy_cache .ruff_cache .pytest_cache
