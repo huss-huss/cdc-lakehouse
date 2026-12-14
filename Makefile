@@ -1,0 +1,36 @@
+.DEFAULT_GOAL := help
+.PHONY: help install fmt lint typecheck test check up down demo clean
+
+help: ## List targets
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+
+install: ## Create .venv and install deps (needs uv)
+	uv sync
+
+fmt: ## Auto-format and fix lint
+	uv run ruff format .
+	uv run ruff check --fix .
+
+lint: ## Lint and format check
+	uv run ruff check .
+	uv run ruff format --check .
+
+typecheck: ## mypy (strict)
+	uv run mypy
+
+test: ## Unit tests
+	uv run pytest tests/unit
+
+check: lint typecheck test ## Everything CI runs
+
+up: ## Start the local stack
+	docker compose up -d --wait
+
+down: ## Stop the stack and delete its volumes
+	docker compose down -v
+
+demo: ## End-to-end demo (ready after milestone 5)
+	@echo "Not built yet: see PROGRESS.md"
+
+clean: ## Remove caches
+	rm -rf .mypy_cache .ruff_cache .pytest_cache

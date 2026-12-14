@@ -1,0 +1,1 @@
+"""Streaming CDC lakehouse pipeline."""
