@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -f .env ] || cp .env.example .env
 
-SPARK="docker compose run --rm spark"
+SPARK="docker compose run --rm -T spark"
 # -q hides the "UPDATE n" tag; grep keeps only ids, so "no row" really is empty.
 psql_ids() { docker compose exec -T postgres psql -qAt -U shop -d shop -c "$1" | grep -E '^[0-9]+$' || true; }
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }

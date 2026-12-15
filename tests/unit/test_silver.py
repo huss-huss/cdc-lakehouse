@@ -115,3 +115,20 @@ def test_bad_events_are_split_out(spark: SparkSession) -> None:
         ("orders", "x", 200, 2, 1, "{}"),  # unknown op
     )
     assert sorted(r["offset"] for r in bad_events(df).collect()) == [1, 2]
+
+
+def test_merge_adds_new_columns(spark: SparkSession, tmp_path: Path) -> None:
+    """Schema evolution comes from the MERGE itself, not from a session config."""
+    assert spark.conf.get("spark.databricks.delta.schema.autoMerge.enabled", "false") == "false"
+    path = str(tmp_path / "orders")
+    merge_changes(
+        spark,
+        latest_changes(bronze(spark, event("c", 100, 0, order(1, "paid"))), ORDERS),
+        path,
+        "id",
+    )
+    wider = latest_changes(bronze(spark, event("u", 200, 1, order(2, "paid"))), ORDERS)
+    merge_changes(spark, wider.withColumn("channel", wider["status"]), path, "id")
+    df = spark.read.format("delta").load(path)
+    assert "channel" in df.columns
+    assert df.count() == 2

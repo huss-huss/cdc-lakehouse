@@ -142,6 +142,7 @@ def merge_changes(spark: SparkSession, changes: DataFrame, path: str, key: str) 
         DeltaTable.forPath(spark, path)
         .alias("t")
         .merge(changes.alias("s"), f"t.{key} = s.{key}")
+        .withSchemaEvolution()  # a new source column is added to silver (no session config needed)
         .whenMatchedUpdateAll(condition=NEWER)
         .whenNotMatchedInsertAll()
         .execute()
@@ -161,7 +162,9 @@ def bad_events(bronze: DataFrame) -> DataFrame:
 
 
 def upsert_batch(spark: SparkSession, s: Settings, batch: DataFrame, batch_id: int) -> None:
-    batch.persist()
+    cache = not s.databricks  # serverless has no DataFrame cache
+    if cache:
+        batch.persist()
     try:
         bad = bad_events(batch)
         if not bad.isEmpty():
@@ -177,7 +180,8 @@ def upsert_batch(spark: SparkSession, s: Settings, batch: DataFrame, batch_id: i
         for spec in TABLES:
             merge_changes(spark, latest_changes(batch, spec), silver_path(s, spec.name), spec.key)
     finally:
-        batch.unpersist()
+        if cache:
+            batch.unpersist()
 
 
 def start(spark: SparkSession, s: Settings, once: bool) -> StreamingQuery:
@@ -185,7 +189,11 @@ def start(spark: SparkSession, s: Settings, once: bool) -> StreamingQuery:
     writer = (
         spark.readStream.format("delta")
         .load(bronze_path(s))
-        .writeStream.foreachBatch(lambda df, batch_id: upsert_batch(spark, s, df, batch_id))
+        .writeStream.foreachBatch(
+            # df.sparkSession, not the outer `spark`: on Spark Connect (Databricks serverless)
+            # this function runs in a separate server-side process.
+            lambda df, batch_id: upsert_batch(df.sparkSession, s, df, batch_id)
+        )
         .option("checkpointLocation", f"{s.lake_root}/_checkpoints/silver")
     )
     writer = (

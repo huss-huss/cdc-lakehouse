@@ -11,13 +11,13 @@ import psycopg
 
 from cdc_lakehouse.config import Settings
 from cdc_lakehouse.streaming.silver import TABLES, silver_path
-from cdc_lakehouse.streaming.spark import build_spark
+from cdc_lakehouse.streaming.spark import build_spark, quiet
 
 
 def main() -> None:
     s = Settings.from_env()
     spark = build_spark("verify", s)
-    spark.sparkContext.setLogLevel("ERROR")
+    quiet(spark, "ERROR")
     ok = True
     with psycopg.connect(
         host=s.pg_host, port=s.pg_port, dbname=s.pg_db, user=s.pg_user, password=s.pg_password

@@ -8,13 +8,13 @@ import sys
 
 from cdc_lakehouse.config import Settings
 from cdc_lakehouse.lake import lake_tables
-from cdc_lakehouse.streaming.spark import build_spark
+from cdc_lakehouse.streaming.spark import build_spark, quiet
 
 args = sys.argv[1:]
 as_json = "--json" in args
 s = Settings.from_env()
 spark = build_spark("query", s)
-spark.sparkContext.setLogLevel("ERROR")
+quiet(spark, "ERROR")
 for view, path in lake_tables(spark, s).items():
     spark.read.format("delta").load(path).createOrReplaceTempView(view)
 for q in (a for a in args if a != "--json"):

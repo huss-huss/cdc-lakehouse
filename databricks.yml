@@ -1,0 +1,27 @@
+# Databricks Asset Bundle: the same Spark code, run as a serverless job on Databricks.
+# Free Edition can't reach the laptop's Kafka, so the job replays exported Kafka records
+# (make dbx-export) from a Unity Catalog volume; everything after bronze is identical.
+# Auth: DATABRICKS_HOST + DATABRICKS_TOKEN from .env (never in this file).
+bundle:
+  name: cdc-lakehouse
+
+variables:
+  catalog:
+    description: Unity Catalog catalog (Free Edition's default is "workspace")
+    default: workspace
+  schema:
+    description: Schema that holds the volumes and the published gold tables
+    default: cdc_lakehouse
+
+artifacts:
+  wheel:  # the cdc_lakehouse package, installed into the job's serverless environment
+    type: whl
+    build: uv build --wheel
+    path: .
+
+include:
+  - databricks/*.yml
+
+targets:
+  dev:
+    default: true

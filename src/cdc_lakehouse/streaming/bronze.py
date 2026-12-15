@@ -57,10 +57,18 @@ def ensure_bronze_table(spark: SparkSession, s: Settings) -> None:
         empty.write.format("delta").partitionBy("table").mode("append").save(bronze_path(s))
 
 
-def start(spark: SparkSession, s: Settings, once: bool) -> StreamingQuery:
-    """Start the Kafka -> bronze stream. once=True: process the backlog, then stop."""
-    ensure_bronze_table(spark, s)
-    raw = (
+# Kafka records exported as JSON lines (export_records.py), same columns as the Kafka source.
+EXPORT_SCHEMA = (
+    "key string, value string, topic string, partition int, offset long, timestamp timestamp"
+)
+
+
+def read_source(spark: SparkSession, s: Settings, source_dir: str | None) -> DataFrame:
+    """Kafka by default. source_dir: replay exported Kafka records from JSON files instead
+    (Databricks can't reach the laptop's Kafka). New files are picked up on the next run."""
+    if source_dir:
+        return spark.readStream.schema(EXPORT_SCHEMA).json(source_dir)
+    return (
         spark.readStream.format("kafka")
         .option("kafka.bootstrap.servers", s.kafka_bootstrap)
         .option("subscribePattern", TOPIC_PATTERN)
@@ -68,6 +76,14 @@ def start(spark: SparkSession, s: Settings, once: bool) -> StreamingQuery:
         .option("maxOffsetsPerTrigger", 50_000)
         .load()
     )
+
+
+def start(
+    spark: SparkSession, s: Settings, once: bool, source_dir: str | None = None
+) -> StreamingQuery:
+    """Start the source -> bronze stream. once=True: process the backlog, then stop."""
+    ensure_bronze_table(spark, s)
+    raw = read_source(spark, s, source_dir)
     writer = (
         parse_envelope(raw)
         .writeStream.format("delta")

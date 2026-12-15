@@ -9,6 +9,7 @@ Run: spark-submit jobs/batch.py
 
 from __future__ import annotations
 
+import argparse
 import sys
 from datetime import UTC, datetime
 
@@ -19,7 +20,7 @@ from cdc_lakehouse.config import Settings
 from cdc_lakehouse.quality import gx_checks
 from cdc_lakehouse.quality.rules import split_all
 from cdc_lakehouse.streaming.silver import META_COLS, TABLES
-from cdc_lakehouse.streaming.spark import build_spark
+from cdc_lakehouse.streaming.spark import build_spark, quiet
 
 PAID = ("paid", "shipped", "delivered")
 
@@ -83,7 +84,8 @@ def run(spark: SparkSession, s: Settings) -> bool:
     silver_ok = all(r.success for r in results)
     if silver_ok:
         for name, df in gold.items():
-            df.cache()
+            if not s.databricks:  # serverless has no DataFrame cache
+                df.cache()
             results.append(gx_checks.validate(f"gold_{name}", df))
     ok = silver_ok and all(r.success for r in results)
     if ok:
@@ -107,10 +109,13 @@ def run(spark: SparkSession, s: Settings) -> bool:
     return ok
 
 
-def main() -> None:
-    s = Settings.from_env()
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description="Quarantine bad rows, GX gates, rebuild gold.")
+    p.add_argument("--lake-root", help="override LAKE_ROOT (e.g. a Unity Catalog volume path)")
+    args = p.parse_args(argv)
+    s = Settings.from_env().with_lake_root(args.lake_root)
     spark = build_spark("batch", s)
-    spark.sparkContext.setLogLevel("ERROR")
+    quiet(spark, "ERROR")
     sys.exit(0 if run(spark, s) else 1)
 
 

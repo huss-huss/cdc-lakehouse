@@ -16,7 +16,7 @@ from pyspark.sql import SparkSession
 from cdc_lakehouse.config import Settings
 from cdc_lakehouse.lake import delete_path, lake_tables, require_stream_stopped
 from cdc_lakehouse.streaming import silver
-from cdc_lakehouse.streaming.spark import build_spark
+from cdc_lakehouse.streaming.spark import build_spark, quiet
 
 RETENTION_HOURS = 168  # 7 days: time travel / rollback window, and safe for slow readers
 
@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
     s = Settings.from_env()
     spark = build_spark(f"maintenance-{args.command}", s)
-    spark.sparkContext.setLogLevel("ERROR")
+    quiet(spark, "ERROR")
     {"optimize": optimize, "vacuum": vacuum, "rebuild-silver": rebuild_silver}[args.command](
         spark, s
     )

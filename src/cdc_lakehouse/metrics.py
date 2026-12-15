@@ -28,7 +28,7 @@ from pyspark.sql import functions as F
 from cdc_lakehouse.config import Settings
 from cdc_lakehouse.lake import hadoop_fs, lake_tables
 from cdc_lakehouse.streaming.bronze import TOPIC_PATTERN, bronze_path
-from cdc_lakehouse.streaming.spark import build_spark
+from cdc_lakehouse.streaming.spark import build_spark, quiet
 
 DELTA_END_INDEX = 2**63 - 1 - 100  # Delta's marker for "whole version processed"
 Offsets = dict[str, dict[int, int]]  # topic -> partition -> offset
@@ -180,7 +180,7 @@ def main(argv: list[str] | None = None) -> None:
 
     s = Settings.from_env()
     spark = build_spark("metrics", s)
-    spark.sparkContext.setLogLevel("ERROR")
+    quiet(spark, "ERROR")
     metrics = collect(spark, s)
     for m in metrics:
         print(f"{m.name:<22} {m.subject:<26} {m.value:>12,.0f}")

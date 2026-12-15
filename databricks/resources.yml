@@ -1,0 +1,60 @@
+resources:
+  schemas:
+    cdc:
+      catalog_name: ${var.catalog}
+      name: ${var.schema}
+      comment: CDC lakehouse demo (synthetic data)
+
+  volumes:
+    landing:  # exported Kafka records (JSON lines), uploaded by make dbx-upload
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.cdc.name}
+      name: landing
+      volume_type: MANAGED
+    lake:  # bronze/silver/gold/quarantine/meta Delta tables + checkpoints, same layout as S3
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.cdc.name}
+      name: lake
+      volume_type: MANAGED
+
+  jobs:
+    cdc_pipeline:
+      name: cdc-lakehouse-pipeline
+      max_concurrent_runs: 1  # replaces the local heartbeat guard: runs never overlap
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"  # Python 3.12, like the local Spark image
+            dependencies:
+              - ../dist/*.whl
+      tasks:
+        - task_key: bronze_silver
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/pipeline.py
+            parameters:
+              - --once
+              - --lake-root
+              - /Volumes/${var.catalog}/${var.schema}/lake
+              - --source-dir
+              - /Volumes/${var.catalog}/${var.schema}/landing/cdc_events
+        - task_key: quality_gold
+          depends_on:
+            - task_key: bronze_silver
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/batch.py
+            parameters:
+              - --lake-root
+              - /Volumes/${var.catalog}/${var.schema}/lake
+        - task_key: publish_gold
+          depends_on:
+            - task_key: quality_gold
+          environment_key: default
+          spark_python_task:
+            python_file: ../jobs/publish_gold.py
+            parameters:
+              - --lake-root
+              - /Volumes/${var.catalog}/${var.schema}/lake
+              - --schema
+              - ${var.catalog}.${var.schema}

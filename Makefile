@@ -2,14 +2,15 @@
 # Spark 4 needs Java 17/21; use Homebrew's JDK 17 for local tests when present.
 JDK17 := /opt/homebrew/opt/openjdk@17
 export JAVA_HOME := $(if $(wildcard $(JDK17)),$(JDK17),$(JAVA_HOME))
-SPARK := docker compose run --rm spark
+SPARK := docker compose run --rm -T spark
+SPARK_EXPORT := docker compose run --rm -T -v $(CURDIR)/data/databricks:/out spark
 # Local settings and demo credentials (created from .env.example on first run).
 -include .env
 export
 
 .env:
 	cp .env.example .env
-.PHONY: help install fmt lint typecheck test check up down seed psql connector topics bronze pipeline stream verify quality metrics integration optimize airflow airflow-check tf-check sql demo clean
+.PHONY: help install fmt lint typecheck test check up down seed psql connector topics bronze pipeline stream verify quality metrics integration optimize airflow airflow-check tf-check dbx-export dbx-validate dbx-deploy dbx-upload dbx-run databricks sql demo clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -95,6 +96,32 @@ airflow-check: ## Fail if any DAG has an import error
 tf-check: ## Terraform fmt + validate + tflint + checkov (no AWS creds, nothing deployed)
 	cd infra/terraform && terraform fmt -check -recursive && terraform init -backend=false -input=false >/dev/null \
 	  && terraform validate && tflint --init >/dev/null && tflint && checkov -d . --framework terraform --quiet --compact
+
+DBX_CATALOG ?= workspace
+DBX_SCHEMA ?= cdc_lakehouse
+
+dbx-export: ## Export Kafka records (from bronze) to data/databricks/cdc_events for a Databricks replay
+	docker compose build -q spark
+	rm -rf data/databricks && mkdir -p data/databricks
+	$(SPARK_EXPORT) /app/jobs/export_records.py /out/cdc_events 2>/dev/null
+
+dbx-validate: ## Validate the Databricks bundle (needs DATABRICKS_HOST/TOKEN in .env)
+	databricks bundle validate
+
+dbx-deploy: ## Build the wheel, deploy schema, volumes and job to Databricks
+	databricks bundle deploy
+
+DBX_VOLUMES := dbfs:/Volumes/$(DBX_CATALOG)/$(DBX_SCHEMA)
+
+dbx-upload: ## Fresh replay: clear the Databricks lake + landing volumes, upload the export
+	for p in landing/cdc_events lake/bronze lake/silver lake/gold lake/quarantine lake/meta lake/_checkpoints; do \
+	  databricks fs rm -r $(DBX_VOLUMES)/$$p 2>/dev/null || true; done
+	databricks fs cp -r data/databricks/cdc_events $(DBX_VOLUMES)/landing/cdc_events
+
+dbx-run: ## Run the Databricks job and wait for it
+	databricks bundle run cdc_pipeline
+
+databricks: dbx-export dbx-deploy dbx-upload dbx-run ## Everything above, in order
 
 demo: .env ## End-to-end demo: stack up, CDC, bronze, silver, live update/delete, verify
 	./scripts/demo.sh

@@ -15,7 +15,7 @@ from pyspark.sql.streaming.listener import QueryProgressEvent, StreamingQueryLis
 from cdc_lakehouse.config import Settings
 from cdc_lakehouse.lake import delete_heartbeat, stream_is_running, write_heartbeat
 from cdc_lakehouse.streaming import bronze, silver
-from cdc_lakehouse.streaming.spark import build_spark
+from cdc_lakehouse.streaming.spark import build_spark, quiet
 
 
 class Heartbeat(StreamingQueryListener):
@@ -43,24 +43,33 @@ class Heartbeat(StreamingQueryListener):
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--once", action="store_true")
+    p.add_argument("--lake-root", help="override LAKE_ROOT (e.g. a Unity Catalog volume path)")
+    p.add_argument("--source-dir", help="replay exported Kafka records from here instead of Kafka")
     args = p.parse_args(argv)
 
-    s = Settings.from_env()
+    s = Settings.from_env().with_lake_root(args.lake_root)
     spark = build_spark("cdc-pipeline", s)
-    spark.sparkContext.setLogLevel("WARN")
-    if args.once:
+    quiet(spark, "WARN")
+    if s.databricks:
+        # Serverless runs only availableNow streams; the job's max_concurrent_runs=1 replaces
+        # the heartbeat guard (it needs the Hadoop JVM API, which Spark Connect doesn't expose).
+        if not args.once:
+            raise SystemExit("on Databricks run with --once (scheduled job, not a 24/7 stream)")
+        bronze.start(spark, s, once=True, source_dir=args.source_dir).awaitTermination()
+        silver.start(spark, s, once=True).awaitTermination()
+    elif args.once:
         if stream_is_running(spark, s):
             # Same checkpoints as the live stream: running both would corrupt them.
             print("continuous stream is running: nothing to catch up, skipping")
             return
-        bronze.start(spark, s, once=True).awaitTermination()
+        bronze.start(spark, s, once=True, source_dir=args.source_dir).awaitTermination()
         silver.start(spark, s, once=True).awaitTermination()
     else:
         if stream_is_running(spark, s):
             raise SystemExit("another continuous stream is already running")
         spark.streams.addListener(Heartbeat(spark, s))
         try:
-            bronze.start(spark, s, once=False)
+            bronze.start(spark, s, once=False, source_dir=args.source_dir)
             silver.start(spark, s, once=False)
             spark.streams.awaitAnyTermination()
         finally:

@@ -10,3 +10,6 @@ checkpoints
 spark-warehouse
 tests
 docs
+dist
+infra
+.databricks

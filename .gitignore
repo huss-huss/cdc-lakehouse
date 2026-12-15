@@ -8,6 +8,8 @@ __pycache__/
 data/
 spark-warehouse/
 checkpoints/
+dist/
+.databricks/
 .terraform/
 *.tfstate
 *.tfstate.*
