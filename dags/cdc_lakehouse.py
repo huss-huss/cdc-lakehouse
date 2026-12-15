@@ -79,7 +79,10 @@ with DAG(
     # If the continuous stream (make stream) is running, catch-up sees its heartbeat and skips.
     catch_up = spark_job("catch_up_bronze_silver", "pipeline", "--once")
     quality_gold = spark_job("quality_gates_and_gold", "batch")
-    catch_up >> quality_gold
+    # Health snapshot, even when catch-up failed; fails (alerts) if Kafka lag is high.
+    # A sibling of the gates, not after them: a failed gate must still fail the DAG run.
+    metrics = spark_job("metrics", "metrics", "--max-lag", "10000", trigger_rule="all_done")
+    catch_up >> [quality_gold, metrics]
 
 with DAG(
     dag_id="cdc_lakehouse_maintenance",

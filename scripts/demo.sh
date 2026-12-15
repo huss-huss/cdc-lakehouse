@@ -45,3 +45,6 @@ $SPARK /app/jobs/query.py \
   "select id, email, country, _failed_rules from quarantine_customers limit 5" \
   "select id, currency, _failed_rules from quarantine_orders limit 5" \
   "select * from gold_daily_revenue order by order_date, currency" 2>/dev/null
+
+step "10. Pipeline health: Kafka lag, row counts, freshness"
+$SPARK /app/jobs/metrics.py 2>/dev/null

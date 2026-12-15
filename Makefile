@@ -9,7 +9,7 @@ export
 
 .env:
 	cp .env.example .env
-.PHONY: help install fmt lint typecheck test check up down seed psql connector topics bronze pipeline stream verify quality optimize airflow airflow-check sql demo clean
+.PHONY: help install fmt lint typecheck test check up down seed psql connector topics bronze pipeline stream verify quality metrics integration optimize airflow airflow-check sql demo clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -72,6 +72,13 @@ verify: ## Compare silver with Postgres (non-zero exit on mismatch)
 
 quality: ## Quarantine bad rows, GX gates, rebuild gold (exit 1 if a gate fails)
 	$(SPARK) /app/jobs/batch.py 2>/dev/null
+
+metrics: ## Kafka lag, row counts, freshness (saved to meta/pipeline_metrics)
+	$(SPARK) /app/jobs/metrics.py 2>/dev/null
+
+integration: ## Integration test: PG update/delete -> silver (stack + connector must be up)
+	docker compose build -q spark
+	uv run pytest -m integration tests/integration
 
 optimize: ## OPTIMIZE + VACUUM every Delta table
 	$(SPARK) /app/jobs/maintenance.py optimize 2>/dev/null

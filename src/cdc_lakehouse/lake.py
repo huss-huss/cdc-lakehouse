@@ -12,7 +12,7 @@ from cdc_lakehouse.config import Settings
 LAYERS = ("bronze", "silver", "gold", "quarantine", "meta")
 
 
-def _fs(spark: SparkSession, uri: str) -> tuple[Any, Any]:
+def hadoop_fs(spark: SparkSession, uri: str) -> tuple[Any, Any]:
     jvm = spark._jvm
     assert jvm is not None
     path_cls = jvm.org.apache.hadoop.fs.Path
@@ -21,7 +21,7 @@ def _fs(spark: SparkSession, uri: str) -> tuple[Any, Any]:
 
 def lake_tables(spark: SparkSession, s: Settings) -> dict[str, str]:
     """{"silver_orders": "s3a://lake/silver/orders", ...} for every table that exists."""
-    fs, path_cls = _fs(spark, s.lake_root)
+    fs, path_cls = hadoop_fs(spark, s.lake_root)
     out: dict[str, str] = {}
     for layer in LAYERS:
         layer_path = path_cls(f"{s.lake_root}/{layer}")
@@ -35,7 +35,7 @@ def lake_tables(spark: SparkSession, s: Settings) -> dict[str, str]:
 
 
 def delete_path(spark: SparkSession, uri: str) -> None:
-    fs, path_cls = _fs(spark, uri)
+    fs, path_cls = hadoop_fs(spark, uri)
     fs.delete(path_cls(uri), True)
 
 
@@ -49,14 +49,14 @@ def heartbeat_path(s: Settings) -> str:
 
 
 def write_heartbeat(spark: SparkSession, s: Settings) -> None:
-    fs, path_cls = _fs(spark, s.lake_root)
+    fs, path_cls = hadoop_fs(spark, s.lake_root)
     out = fs.create(path_cls(heartbeat_path(s)), True)
     out.write(str(int(time.time())).encode())
     out.close()
 
 
 def stream_is_running(spark: SparkSession, s: Settings) -> bool:
-    fs, path_cls = _fs(spark, s.lake_root)
+    fs, path_cls = hadoop_fs(spark, s.lake_root)
     p = path_cls(heartbeat_path(s))
     if not fs.exists(p):
         return False
