@@ -29,4 +29,6 @@ RUN pip install --no-cache-dir "psycopg[binary]==3.3.10" "great-expectations==1.
 RUN useradd --create-home --uid 1000 spark
 ENV PYTHONPATH=/app/src
 WORKDIR /app
+COPY src /app/src
+COPY jobs /app/jobs
 USER spark

@@ -9,7 +9,7 @@ export
 
 .env:
 	cp .env.example .env
-.PHONY: help install fmt lint typecheck test check up down seed psql connector topics bronze pipeline stream verify quality sql demo clean
+.PHONY: help install fmt lint typecheck test check up down seed psql connector topics bronze pipeline stream verify quality optimize airflow airflow-check sql demo clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -72,6 +72,18 @@ verify: ## Compare silver with Postgres (non-zero exit on mismatch)
 
 quality: ## Quarantine bad rows, GX gates, rebuild gold (exit 1 if a gate fails)
 	$(SPARK) /app/jobs/batch.py 2>/dev/null
+
+optimize: ## OPTIMIZE + VACUUM every Delta table
+	$(SPARK) /app/jobs/maintenance.py optimize 2>/dev/null
+	$(SPARK) /app/jobs/maintenance.py vacuum 2>/dev/null
+
+airflow: .env ## Start Airflow (UI: http://localhost:8080, no login)
+	docker compose build -q spark
+	docker compose --profile airflow up -d airflow
+
+airflow-check: ## Fail if any DAG has an import error
+	docker compose exec airflow airflow dags list-import-errors -o plain | grep -q "No data found" \
+	  || (docker compose exec airflow airflow dags list-import-errors; exit 1)
 
 demo: .env ## End-to-end demo: stack up, CDC, bronze, silver, live update/delete, verify
 	./scripts/demo.sh

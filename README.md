@@ -51,6 +51,23 @@ identical order status/amount. Other targets: `make help`.
   a payment only if its order did, so every gold mart sees the same rows.
 - **TRUNCATE is not captured** (no per-row events); see [docs/runbook.md](docs/runbook.md).
 
+## Orchestration (Airflow 3)
+
+`make airflow` starts Airflow (UI at http://localhost:8080, no login, local only). Each task runs one
+Spark job in the project's Spark image through `DockerOperator`, so Airflow only orchestrates.
+Docker access goes through a socket proxy that allows only container and image calls.
+
+| DAG | Schedule | Tasks |
+|---|---|---|
+| `cdc_lakehouse_hourly` | hourly | catch up bronze + silver, then quarantine + GX gates + gold |
+| `cdc_lakehouse_maintenance` | daily | OPTIMIZE (compact small files), then VACUUM (7-day retention) |
+| `cdc_lakehouse_rebuild` | manual | backfill: drop silver and replay it from bronze, then quality + gold |
+
+Two run modes share the same checkpoints: **scheduled** (Airflow catch-up every hour) or
+**continuous** (`make stream`, about 10 s latency). The continuous stream writes a heartbeat file.
+While it is fresh, the hourly catch-up skips itself and OPTIMIZE / rebuild refuse to start, so the two
+modes can't corrupt each other's checkpoints. All Airflow Spark tasks share a 1-slot pool.
+
 ## Data-quality rules
 
 | Table | Row rules (fail -> quarantine) | GX gate (fail -> gold not refreshed) |

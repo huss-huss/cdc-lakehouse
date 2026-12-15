@@ -104,7 +104,10 @@ services:
 
   spark:
     # Runs the streaming jobs. Started on demand: docker compose run --rm spark <job>
-    build: ./docker/spark
+    # Code is baked in (for Airflow's DockerOperator) and also mounted (live edits in dev).
+    build:
+      context: .
+      dockerfile: docker/spark/Dockerfile
     image: cdc-lakehouse-spark:local
     profiles: ["jobs"]
     environment:
@@ -120,6 +123,46 @@ services:
       - ./src:/app/src:ro
       - ./jobs:/app/jobs:ro
     entrypoint: ["spark-submit", "--master", "local[2]", "--driver-memory", "1g"]
+    mem_limit: 2g
+
+  docker-proxy:
+    # Airflow starts Spark containers through this proxy, which only allows the container/image
+    # API calls DockerOperator needs, instead of mounting the full Docker socket into Airflow.
+    image: tecnativa/docker-socket-proxy:3.4
+    profiles: ["airflow"]
+    environment:
+      CONTAINERS: 1
+      IMAGES: 1
+      POST: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    mem_limit: 64m
+
+  airflow:
+    # Single-container Airflow (standalone: scheduler + API server + SQLite). Local use only.
+    image: apache/airflow:3.4.1-python3.12  # already ships the Docker provider (4.6.1)
+    profiles: ["airflow"]
+    depends_on: [docker-proxy]
+    command:
+      - bash
+      - -c
+      - >-
+        airflow db migrate
+        && airflow pools set lake_writer 1 "one Spark job writes the lake at a time"
+        && exec airflow standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"  # no login, local only
+      AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: "30"
+      LAKE_IMAGE: cdc-lakehouse-spark:local
+      LAKE_NETWORK: cdc-lakehouse_default
+      PG_PASSWORD: ${PG_PASSWORD:?set it in .env}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set it in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set it in .env}
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+    ports:
+      - "8080:8080"
     mem_limit: 2g
 
 volumes:
