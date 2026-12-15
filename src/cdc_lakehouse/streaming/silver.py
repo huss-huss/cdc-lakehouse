@@ -108,7 +108,7 @@ def latest_changes(bronze: DataFrame, spec: TableSpec) -> DataFrame:
         .withColumn(
             "row", F.when(F.col("op") == "d", F.col("env.before")).otherwise(F.col("env.after"))
         )
-        .where(F.col(f"row.{spec.key}").isNotNull())
+        .where(F.col("op").isin(*VALID_OPS) & F.col(f"row.{spec.key}").isNotNull())
     )
     typed: list[Column] = [F.col(f"row.{c}").cast(t).alias(c) for c, t in spec.columns.items()]
     newest_first = Window.partitionBy(spec.key).orderBy(
@@ -148,9 +148,32 @@ def merge_changes(spark: SparkSession, changes: DataFrame, path: str, key: str) 
     )
 
 
-def upsert_batch(spark: SparkSession, s: Settings, batch: DataFrame) -> None:
+VALID_OPS = ("c", "u", "d", "r")
+
+
+def bad_events(bronze: DataFrame) -> DataFrame:
+    """Events silver cannot apply: no WAL position (can't be ordered) or an unknown op code."""
+    return (
+        bronze.where(F.col("op").isNotNull())
+        .where(F.col("lsn").isNull() | ~F.col("op").isin(*VALID_OPS))
+        .withColumn("_quarantined_at", F.current_timestamp())
+    )
+
+
+def upsert_batch(spark: SparkSession, s: Settings, batch: DataFrame, batch_id: int) -> None:
     batch.persist()
     try:
+        bad = bad_events(batch)
+        if not bad.isEmpty():
+            # txnAppId/txnVersion: Delta skips this append if batch_id was already written,
+            # so a retried micro-batch can't quarantine the same events twice.
+            (
+                bad.write.format("delta")
+                .mode("append")
+                .option("txnAppId", "silver-quarantine")
+                .option("txnVersion", batch_id)
+                .save(s.table_path("quarantine", "cdc_events"))
+            )
         for spec in TABLES:
             merge_changes(spark, latest_changes(batch, spec), silver_path(s, spec.name), spec.key)
     finally:
@@ -162,7 +185,7 @@ def start(spark: SparkSession, s: Settings, once: bool) -> StreamingQuery:
     writer = (
         spark.readStream.format("delta")
         .load(bronze_path(s))
-        .writeStream.foreachBatch(lambda df, _id: upsert_batch(spark, s, df))
+        .writeStream.foreachBatch(lambda df, batch_id: upsert_batch(spark, s, df, batch_id))
         .option("checkpointLocation", f"{s.lake_root}/_checkpoints/silver")
     )
     writer = (

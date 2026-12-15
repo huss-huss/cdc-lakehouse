@@ -14,7 +14,7 @@ spark.sparkContext.setLogLevel("ERROR")
 jvm = spark._jvm
 assert jvm is not None
 fs = jvm.org.apache.hadoop.fs.Path(s.lake_root).getFileSystem(spark._jsc.hadoopConfiguration())
-for layer in ("bronze", "silver", "gold", "quarantine"):
+for layer in ("bronze", "silver", "gold", "quarantine", "meta"):
     layer_path = jvm.org.apache.hadoop.fs.Path(f"{s.lake_root}/{layer}")
     if not fs.exists(layer_path):
         continue

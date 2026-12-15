@@ -21,8 +21,10 @@ RUN JARS=$(python -c 'import os, pyspark; print(os.path.join(os.path.dirname(pys
     done \
  && rm -rf /tmp/ivy /tmp/noop.py
 
-# Postgres driver for the verify job (own layer: keeps the big layers above cached).
-RUN pip install --no-cache-dir "psycopg[binary]==3.3.10"
+# Job libraries (own layer: keeps the big layers above cached). Pins match uv.lock.
+# pyspark[connect] extras: GX imports pyspark.sql.connect, which exits if they are missing.
+RUN pip install --no-cache-dir "psycopg[binary]==3.3.10" "great-expectations==1.25.0" \
+    "pandas==2.3.3" "pyarrow==26.0.1" "pyspark[connect]==4.3.0"
 
 RUN useradd --create-home --uid 1000 spark
 ENV PYTHONPATH=/app/src

@@ -32,6 +32,8 @@ identical order status/amount. Other targets: `make help`.
 | CDC | Debezium reads the WAL (pgoutput) into one Kafka topic per table | initial snapshot, then live changes |
 | Bronze | `bronze/cdc_events`: every event, raw JSON + offsets, partitioned by table | append-only stream, exactly-once via checkpoint |
 | Silver | `silver/<table>`: current state per primary key, typed | MERGE per micro-batch, newest change wins |
+| Quarantine | `quarantine/<table>`: rows failing a row rule, with `_failed_rules`; `quarantine/cdc_events`: events that cannot be applied | rebuilt each quality run / idempotent append |
+| Gold | `gold/daily_revenue`, `gold/customer_ltv` (per currency) | full rebuild from valid silver, only if all GX gates pass |
 
 ### Key design decisions
 - **Ordering:** a change only overwrites a silver row if its WAL position (LSN, offset as
@@ -41,7 +43,25 @@ identical order status/amount. Other targets: `make help`.
 - **Idempotency:** replaying a batch is a no-op (same LSN = not newer), so restarts are safe.
 - **Bronze keeps raw JSON:** a new source column never breaks ingestion; silver picks it up when its
   schema is extended (Delta schema auto-merge).
+- **Two kinds of data-quality checks:** row rules (Spark SQL predicates) move each bad row to
+  quarantine with the names of the rules it broke; Great Expectations suites then gate whole
+  datasets (uniqueness, allowed sets, ranges, row counts) on silver and on the new gold before it is
+  written. Results are appended to `meta/quality_results`.
+- **Referential checks run parent-first:** an order is valid only if its customer passed its rules,
+  a payment only if its order did, so every gold mart sees the same rows.
 - **TRUNCATE is not captured** (no per-row events); see [docs/runbook.md](docs/runbook.md).
+
+## Data-quality rules
+
+| Table | Row rules (fail -> quarantine) | GX gate (fail -> gold not refreshed) |
+|---|---|---|
+| customers | email format, country is 2 upper-case letters | id not null + unique, email unique, >= 1 row |
+| orders | amount >= 0, known status, currency in EUR/GBP/USD, customer valid | id unique, status/currency in set, amount 0..100k, >= 1 row |
+| payments | amount > 0, known method, order valid | id unique, method in set, amount >= 0.01 |
+| gold | - | unique (date, currency) / (customer, currency), revenue and LTV >= 0 |
+
+The generator writes a few "upstream bug" rows on purpose (bad emails, currency `XXX`), so
+quarantine has something to show.
 
 ## Dev
 

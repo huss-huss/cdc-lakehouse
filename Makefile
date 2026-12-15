@@ -9,7 +9,7 @@ export
 
 .env:
 	cp .env.example .env
-.PHONY: help install fmt lint typecheck test check up down seed psql connector topics bronze pipeline stream verify sql demo clean
+.PHONY: help install fmt lint typecheck test check up down seed psql connector topics bronze pipeline stream verify quality sql demo clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -69,6 +69,9 @@ stream: ## Kafka -> bronze -> silver, continuously (Ctrl-C to stop)
 
 verify: ## Compare silver with Postgres (non-zero exit on mismatch)
 	$(SPARK) /app/jobs/verify.py 2>/dev/null
+
+quality: ## Quarantine bad rows, GX gates, rebuild gold (exit 1 if a gate fails)
+	$(SPARK) /app/jobs/batch.py 2>/dev/null
 
 demo: .env ## End-to-end demo: stack up, CDC, bronze, silver, live update/delete, verify
 	./scripts/demo.sh

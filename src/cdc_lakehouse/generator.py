@@ -24,6 +24,7 @@ class Action(StrEnum):
     ADVANCE_ORDER = "advance_order"
     CANCEL_ORDER = "cancel_order"
     DELETE_ORDER = "delete_order"
+    BAD_DATA = "bad_data"
 
 
 # Relative frequency of each action. Mostly new orders and status changes, a few deletes.
@@ -34,6 +35,8 @@ WEIGHTS: dict[Action, int] = {
     Action.ADVANCE_ORDER: 35,
     Action.CANCEL_ORDER: 8,
     Action.DELETE_ORDER: 7,
+    # Rows a buggy upstream app could write (the DB has no CHECK for them): feeds quarantine.
+    Action.BAD_DATA: 2,
 }
 
 # Happy-path order lifecycle. A payment row is written on pending -> paid.
@@ -85,6 +88,7 @@ class Generator:
             Action.ADVANCE_ORDER: self.advance_order,
             Action.CANCEL_ORDER: self.cancel_order,
             Action.DELETE_ORDER: self.delete_order,
+            Action.BAD_DATA: self.bad_data,
         }[action]
         with self.conn.transaction():
             handler()
@@ -141,6 +145,20 @@ class Generator:
         if oid is not None:
             self.conn.execute(
                 "UPDATE orders SET status = 'cancelled', updated_at = now() WHERE id = %s", (oid,)
+            )
+
+    def bad_data(self) -> None:
+        if self.rng.random() < 0.5:
+            self.conn.execute(
+                "INSERT INTO customers (email, full_name, country) VALUES (%s, 'Bad Row', 'de')",
+                (f"not-an-email-{uuid.uuid4().hex[:8]}",),
+            )
+        else:
+            cid = self._random_id("SELECT id FROM customers")
+            self.conn.execute(
+                "INSERT INTO orders (customer_id, status, amount, currency) "
+                "VALUES (%s, 'pending', %s, 'XXX')",
+                (cid, random_amount(self.rng)),
             )
 
     def delete_order(self) -> None:

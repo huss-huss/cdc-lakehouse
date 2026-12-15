@@ -38,3 +38,10 @@ $SPARK /app/jobs/query.py \
 
 step "8. Silver vs Postgres again"
 $SPARK /app/jobs/verify.py 2>/dev/null
+
+step "9. Quality: quarantine bad rows, Great Expectations gates, rebuild gold"
+$SPARK /app/jobs/batch.py 2>/dev/null || echo "!! a quality gate failed: gold was not refreshed (see below)"
+$SPARK /app/jobs/query.py \
+  "select id, email, country, _failed_rules from quarantine_customers limit 5" \
+  "select id, currency, _failed_rules from quarantine_orders limit 5" \
+  "select * from gold_daily_revenue order by order_date, currency" 2>/dev/null

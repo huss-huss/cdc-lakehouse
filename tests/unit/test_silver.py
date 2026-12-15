@@ -103,3 +103,15 @@ def test_replaying_a_batch_is_idempotent(spark: SparkSession, tmp_path: Path) ->
     df = spark.read.format("delta").load(path)
     assert df.count() == 1
     assert current(spark, path) == {1: ("paid", False)}
+
+
+def test_bad_events_are_split_out(spark: SparkSession) -> None:
+    from cdc_lakehouse.streaming.silver import bad_events
+
+    df = bronze(
+        spark,
+        event("u", 100, 0, order(1, "paid")),
+        ("orders", "u", None, 1, 1, "{}"),  # no LSN
+        ("orders", "x", 200, 2, 1, "{}"),  # unknown op
+    )
+    assert sorted(r["offset"] for r in bad_events(df).collect()) == [1, 2]

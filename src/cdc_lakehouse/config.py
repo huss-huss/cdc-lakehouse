@@ -50,3 +50,7 @@ class Settings:
     def lake_root(self) -> str:
         """Root URI of the lakehouse tables (s3a:// is what Spark's Hadoop S3 client expects)."""
         return f"s3a://{self.lake_bucket}"
+
+    def table_path(self, layer: str, name: str) -> str:
+        """e.g. table_path("gold", "daily_revenue") -> s3a://lake/gold/daily_revenue"""
+        return f"{self.lake_root}/{layer}/{name}"
