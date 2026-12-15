@@ -21,3 +21,25 @@ jobs:
       - run: make lint
       - run: make typecheck
       - run: make test
+
+  terraform:  # validate only: no AWS credentials, nothing is deployed
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.0"
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: "v0.65.0"
+      - uses: astral-sh/setup-uv@v6
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+      - run: tflint --init && tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}  # avoids rate limits when tflint downloads the aws plugin
+      - run: uvx checkov==3.3.30 -d . --framework terraform --quiet --compact

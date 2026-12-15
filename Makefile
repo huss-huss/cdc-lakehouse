@@ -9,7 +9,7 @@ export
 
 .env:
 	cp .env.example .env
-.PHONY: help install fmt lint typecheck test check up down seed psql connector topics bronze pipeline stream verify quality metrics integration optimize airflow airflow-check sql demo clean
+.PHONY: help install fmt lint typecheck test check up down seed psql connector topics bronze pipeline stream verify quality metrics integration optimize airflow airflow-check tf-check sql demo clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -91,6 +91,10 @@ airflow: .env ## Start Airflow (UI: http://localhost:8080, no login)
 airflow-check: ## Fail if any DAG has an import error
 	docker compose exec airflow airflow dags list-import-errors -o plain | grep -q "No data found" \
 	  || (docker compose exec airflow airflow dags list-import-errors; exit 1)
+
+tf-check: ## Terraform fmt + validate + tflint + checkov (no AWS creds, nothing deployed)
+	cd infra/terraform && terraform fmt -check -recursive && terraform init -backend=false -input=false >/dev/null \
+	  && terraform validate && tflint --init >/dev/null && tflint && checkov -d . --framework terraform --quiet --compact
 
 demo: .env ## End-to-end demo: stack up, CDC, bronze, silver, live update/delete, verify
 	./scripts/demo.sh

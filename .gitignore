@@ -8,6 +8,10 @@ __pycache__/
 data/
 spark-warehouse/
 checkpoints/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
 
 # local agent notes, not for the public repo
 CLAUDE.md
