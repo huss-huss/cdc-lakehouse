@@ -18,6 +18,20 @@ as a **serverless job** (works on the free Databricks Free Edition).
 - `max_concurrent_runs: 1`: runs never overlap. Locally a heartbeat file does this job, but that
   needs the Hadoop JVM API, which serverless (Spark Connect) does not expose.
 
+## What actually ran (2026-12-15, Databricks Free Edition)
+
+`make databricks` deployed the bundle and the job ran on serverless compute: all three tasks
+succeeded, all 5 Great Expectations gates passed, and the published Unity Catalog tables match
+the local lake (`gold_daily_revenue` 3 rows, `gold_customer_ltv` 44 rows, same quarantine counts).
+The job ran 3 times on the same landing data (two runs stopped on the serverless issues below); the final results above are after the re-runs, so re-running did not duplicate silver or gold.
+
+Serverless differences found by running it, and fixed:
+- No DataFrame caching on serverless: `persist()`/`cache()` are skipped there, and Great
+  Expectations' Spark datasource uses `persist=False`.
+- Schema evolution uses `MERGE ... withSchemaEvolution()` instead of a session config.
+- Python script tasks run in a notebook kernel, where any `sys.exit()` (even 0) fails the task,
+  so jobs exit only on failure.
+
 ## Why a replay instead of Kafka
 
 Free Edition's serverless compute cannot reach Kafka on a laptop. So `make dbx-export` writes every

@@ -65,7 +65,8 @@ class CheckResult:
 @cache
 def _context() -> Any:
     ctx = gx.get_context(mode="ephemeral")
-    source = ctx.data_sources.add_spark(name="lake")
+    # persist=False: GX would cache each DataFrame, which Databricks serverless rejects.
+    source = ctx.data_sources.add_spark(name="lake", persist=False)
     for name, expectations in _suite_expectations().items():
         suite = ctx.suites.add(gx.ExpectationSuite(name=name))
         for e in expectations:

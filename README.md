@@ -129,7 +129,7 @@ What to do when a number looks wrong: [docs/runbook.md](docs/runbook.md).
 | Part | Where | Status |
 |---|---|---|
 | AWS: S3 lake + KMS, Glue Data Catalog (native Delta crawlers), least-privilege IAM | [`infra/terraform`](infra/terraform), [docs/aws.md](docs/aws.md) | **validated only** (`terraform validate`, tflint, checkov in CI); never applied, no AWS bill |
-| Databricks: schema, volumes and a 3-task serverless job (bronze+silver, quality+gold, publish gold to Unity Catalog) | [`databricks.yml`](databricks.yml), [docs/databricks.md](docs/databricks.md) | **built, not yet run on Databricks**: the replay path was checked locally (silver/gold identical to the Kafka-built lake) |
+| Databricks: schema, volumes and a 3-task serverless job (bronze+silver, quality+gold, publish gold to Unity Catalog) | [`databricks.yml`](databricks.yml), [docs/databricks.md](docs/databricks.md) | **deployed and run on Databricks Free Edition** (serverless): all 3 tasks succeeded, all 5 GX gates passed, gold row counts and quarantine counts identical to the local lake |
 
 Managed Kafka (MSK) is intentionally not in the Terraform; [docs/aws.md](docs/aws.md) explains why.
 

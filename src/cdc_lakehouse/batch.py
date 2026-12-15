@@ -116,7 +116,9 @@ def main(argv: list[str] | None = None) -> None:
     s = Settings.from_env().with_lake_root(args.lake_root)
     spark = build_spark("batch", s)
     quiet(spark, "ERROR")
-    sys.exit(0 if run(spark, s) else 1)
+    if not run(spark, s):
+        # Exit only on failure: Databricks treats any SystemExit, even 0, as a failed task.
+        sys.exit(1)
 
 
 if __name__ == "__main__":
